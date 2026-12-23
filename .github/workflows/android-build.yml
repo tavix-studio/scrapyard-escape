@@ -1,144 +1,35 @@
-
-name: Build SCRAPYARD ESCAPE Android APK
-
-'on':
-  workflow_dispatch:
+name: Build APK
+on:
   push:
-    branches:
-      - main
-
-permissions:
-  contents: read
-
+  workflow_dispatch:
 jobs:
-  build-android:
-    name: Build Android APK
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: |
+          zip=$(find . -maxdepth 1 -iname 'ScrapCity*.zip' | head -n 1)
+          rm -rf build-src && mkdir build-src
+          if [ -n "$zip" ]; then
+            unzip -q "$zip" -d build-src
+          elif [ -f gradlew ]; then
+            cp -r app gradle gradlew settings.gradle build.gradle gradle.properties build-src/
+          else
+            echo "::error::Upload ScrapCity.zip to the repository root"; exit 1
+          fi
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-
-      - name: Locate and extract the actual game
-        shell: bash
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Build
+        working-directory: build-src
         run: |
-          set -euo pipefail
-
-          mkdir -p work/extracted work/package
-          GAME_ARCHIVE=""
-
-          while IFS= read -r archive; do
-            if unzip -Z1 "$archive" | grep -Eiq '(^|/)index\.html$'; then
-              GAME_ARCHIVE="$archive"
-              echo "Found game archive: $GAME_ARCHIVE"
-              break
-            fi
-          done < <(find . -maxdepth 4 -type f -iname '*.zip' ! -path './.git/*' | sort)
-
-          if [ -n "$GAME_ARCHIVE" ]; then
-            unzip -q "$GAME_ARCHIVE" -d work/extracted
-          else
-            OUTER_ARCHIVE="$(find . -maxdepth 4 -type f -iname '*.zip' ! -path './.git/*' | sort | head -n 1)"
-
-            if [ -z "$OUTER_ARCHIVE" ]; then
-              echo "ERROR: No ZIP archive found."
-              exit 1
-            fi
-
-            echo "Unpacking: $OUTER_ARCHIVE"
-            unzip -q "$OUTER_ARCHIVE" -d work/package
-
-            INNER_ARCHIVE=""
-
-            while IFS= read -r archive; do
-              if unzip -Z1 "$archive" | grep -Eiq '(^|/)index\.html$'; then
-                INNER_ARCHIVE="$archive"
-                break
-              fi
-            done < <(find work/package -type f -iname '*.zip' | sort)
-
-            if [ -z "$INNER_ARCHIVE" ]; then
-              echo "ERROR: Game ZIP containing index.html not found."
-              exit 1
-            fi
-
-            unzip -q "$INNER_ARCHIVE" -d work/extracted
-          fi
-
-          INDEX_FILE="$(find work/extracted -type f -name index.html -print -quit)"
-
-          if [ -z "$INDEX_FILE" ]; then
-            echo "ERROR: index.html not found."
-            exit 1
-          fi
-
-          GAME_DIR="$(dirname "$INDEX_FILE")"
-          mkdir -p www
-          cp -a "$GAME_DIR"/. www/
-          test -s www/index.html
-
-          echo "Game files copied successfully."
-
-      - name: Create Capacitor Android project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          npm init -y
-          npm install --save-exact @capacitor/core@7 @capacitor/android@7
-          npm install --save-dev --save-exact @capacitor/cli@7
-
-          cat > capacitor.config.json <<'JSON'
-          {
-            "appId": "com.scrapyard.escape",
-            "appName": "SCRAPYARD ESCAPE",
-            "webDir": "www"
-          }
-          JSON
-
-          npx cap add android
-          npx cap sync android
-
-      - name: Verify generated Android Gradle Wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          test -f android/gradlew
-          test -s android/gradle/wrapper/gradle-wrapper.jar
-          test -s android/gradle/wrapper/gradle-wrapper.properties
-
-          chmod +x android/gradlew
-
-          cd android
-          ./gradlew --no-daemon --version
-
-      - name: Build debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd android
-          ./gradlew --no-daemon --stacktrace assembleDebug
-
-          test -s app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
         with:
-          name: SCRAPYARD-ESCAPE-DEBUG-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ScrapCity-APK
+          path: build-src/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
