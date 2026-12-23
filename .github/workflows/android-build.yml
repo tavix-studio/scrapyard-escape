@@ -1,34 +1,41 @@
 name: Build APK
+
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: |
-          zip=$(find . -maxdepth 1 -iname 'ScrapCity*.zip' | head -n 1)
-          rm -rf build-src && mkdir build-src
-          if [ -n "$zip" ]; then
-            unzip -q "$zip" -d build-src
-          elif [ -f gradlew ]; then
-            cp -r app gradle gradlew settings.gradle build.gradle gradle.properties build-src/
-          else
-            echo "::error::Upload ScrapCity.zip to the repository root"; exit 1
-          fi
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build
-        working-directory: build-src
+
+      - name: Unzip project
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
+          shopt -s nullglob
+          zips=(ScrapCity*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then echo "ScrapCity.zip not found in repository root"; exit 1; fi
+          ZIP=$(ls -t "${zips[@]}" | head -n 1)
+          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/src"
+
+      - name: Download Gradle 8.7
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.7-bin.zip
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+
+      - name: Build
+        working-directory: ${{ runner.temp }}/src/ScrapCity
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null || true
+          "$RUNNER_TEMP/gradle-8.7/bin/gradle" assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v6
         with:
           name: ScrapCity-APK
-          path: build-src/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/src/ScrapCity/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
