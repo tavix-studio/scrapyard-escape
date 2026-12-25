@@ -1,41 +1,15 @@
 name: Build APK
-
-on:
-  push:
-  workflow_dispatch:
-
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
       - name: Unzip project
-        run: |
-          shopt -s nullglob
-          zips=(ScrapCity*.zip)
-          if [ ${#zips[@]} -eq 0 ]; then echo "ScrapCity.zip not found in repository root"; exit 1; fi
-          ZIP=$(ls -t "${zips[@]}" | head -n 1)
-          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/src"
-
-      - name: Download Gradle 8.7
-        run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.7-bin.zip
-          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
-
+        run: if [ -f ScrapCity.zip ]; then unzip -o ScrapCity.zip -x '.github/*'; fi
       - name: Build
-        working-directory: ${{ runner.temp }}/src/ScrapCity
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null || true
-          "$RUNNER_TEMP/gradle-8.7/bin/gradle" assembleDebug --no-daemon --stacktrace
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ScrapCity-APK
-          path: ${{ runner.temp }}/src/ScrapCity/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with: { name: ScrapCity-APK, path: app/build/outputs/apk/debug/*.apk }
